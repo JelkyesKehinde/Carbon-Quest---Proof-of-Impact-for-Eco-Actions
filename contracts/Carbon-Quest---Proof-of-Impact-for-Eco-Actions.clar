@@ -5,9 +5,16 @@
 (define-constant err-already-verified (err u103))
 (define-constant err-verification-failed (err u104))
 (define-constant err-insufficient-reputation (err u105))
+(define-constant err-listing-not-found (err u106))
+(define-constant err-invalid-price (err u107))
+(define-constant err-own-listing (err u108))
+(define-constant err-listing-expired (err u109))
 
 (define-data-var total-actions uint u0)
 (define-data-var total-carbon-credits uint u0)
+(define-data-var next-listing-id uint u1)
+(define-data-var total-trading-volume uint u0)
+(define-data-var platform-fees-collected uint u0)
 
 (define-map eco-actions
      uint
@@ -45,6 +52,19 @@
 (define-map verifier-status
      principal
      bool
+ )
+
+(define-map marketplace-listings
+     uint
+     {
+         seller: principal,
+         amount: uint,
+         price-per-credit: uint,
+         total-price: uint,
+         created-at: uint,
+         expires-at: uint,
+         active: bool,
+     }
  )
 
 (define-public (initialize-contract)
@@ -249,6 +269,79 @@
     )
 )
 
+(define-public (create-marketplace-listing
+        (amount uint)
+        (price-per-credit uint)
+        (duration-blocks uint)
+    )
+    (let (
+            (listing-id (var-get next-listing-id))
+            (seller-profile (unwrap! (map-get? user-profiles tx-sender) err-insufficient-funds))
+            (total-price (* amount price-per-credit))
+        )
+        (asserts! (> amount u0) err-invalid-price)
+        (asserts! (> price-per-credit u0) err-invalid-price)
+        (asserts! (>= (get total-carbon-credits seller-profile) amount) err-insufficient-funds)
+        (map-set marketplace-listings listing-id {
+            seller: tx-sender,
+            amount: amount,
+            price-per-credit: price-per-credit,
+            total-price: total-price,
+            created-at: stacks-block-height,
+            expires-at: (+ stacks-block-height duration-blocks),
+            active: true,
+        })
+        (map-set user-profiles tx-sender
+            (merge seller-profile { total-carbon-credits: (- (get total-carbon-credits seller-profile) amount) })
+        )
+        (var-set next-listing-id (+ listing-id u1))
+        (ok listing-id)
+    )
+)
+
+(define-public (cancel-marketplace-listing (listing-id uint))
+    (let (
+            (listing (unwrap! (map-get? marketplace-listings listing-id) err-listing-not-found))
+            (seller-profile (unwrap! (map-get? user-profiles tx-sender) err-insufficient-funds))
+        )
+        (asserts! (is-eq (get seller listing) tx-sender) err-own-listing)
+        (asserts! (get active listing) err-listing-not-found)
+        (map-set marketplace-listings listing-id (merge listing { active: false }))
+        (map-set user-profiles tx-sender
+            (merge seller-profile { total-carbon-credits: (+ (get total-carbon-credits seller-profile) (get amount listing)) })
+        )
+        (ok true)
+    )
+)
+
+(define-public (purchase-from-marketplace (listing-id uint))
+    (let (
+            (listing (unwrap! (map-get? marketplace-listings listing-id) err-listing-not-found))
+            (buyer-profile (default-to {
+                total-impact-points: u0,
+                total-carbon-credits: u0,
+                reputation-score: u0,
+                actions-count: u0,
+                verified-actions: u0,
+            } (map-get? user-profiles tx-sender)))
+            (seller-profile (unwrap! (map-get? user-profiles (get seller listing)) err-insufficient-funds))
+            (platform-fee (/ (get total-price listing) u100))
+            (seller-payment (- (get total-price listing) platform-fee))
+        )
+        (asserts! (get active listing) err-listing-not-found)
+        (asserts! (not (is-eq (get seller listing) tx-sender)) err-own-listing)
+        (asserts! (<= stacks-block-height (get expires-at listing)) err-listing-expired)
+        (try! (stx-transfer? (get total-price listing) tx-sender (get seller listing)))
+        (map-set marketplace-listings listing-id (merge listing { active: false }))
+        (map-set user-profiles tx-sender
+            (merge buyer-profile { total-carbon-credits: (+ (get total-carbon-credits buyer-profile) (get amount listing)) })
+        )
+        (var-set total-trading-volume (+ (var-get total-trading-volume) (get total-price listing)))
+        (var-set platform-fees-collected (+ (var-get platform-fees-collected) platform-fee))
+        (ok true)
+    )
+)
+
 (define-read-only (get-action (action-id uint))
     (map-get? eco-actions action-id)
 )
@@ -301,5 +394,24 @@
                 (get reputation-score profile)
             ),
         }
+    )
+)
+
+(define-read-only (get-marketplace-listing (listing-id uint))
+    (map-get? marketplace-listings listing-id)
+)
+
+(define-read-only (get-marketplace-stats)
+    {
+        total-trading-volume: (var-get total-trading-volume),
+        platform-fees-collected: (var-get platform-fees-collected),
+        next-listing-id: (var-get next-listing-id),
+    }
+)
+
+(define-read-only (is-listing-active (listing-id uint))
+    (match (map-get? marketplace-listings listing-id)
+        listing (and (get active listing) (<= stacks-block-height (get expires-at listing)))
+        false
     )
 )

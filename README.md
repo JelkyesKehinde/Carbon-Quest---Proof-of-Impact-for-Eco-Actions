@@ -12,6 +12,7 @@ Carbon Quest is a revolutionary blockchain-based platform that tracks, verifies,
 - 📊 **Green Reputation**: Build your on-chain environmental credibility score
 - 🔄 **Carbon Trading**: Transfer carbon credits between users
 - 🎯 **Leaderboard**: Global scoreboard for environmental champions
+- 🛒 **Carbon Marketplace**: Buy and sell carbon credits with STX at market prices
 
 ## 🚀 Supported Eco Actions
 
@@ -36,12 +37,20 @@ Carbon Quest is a revolutionary blockchain-based platform that tracks, verifies,
 - `transfer-carbon-credits(recipient, amount)` - Transfer carbon credits
 - `redeem-impact-tokens(amount)` - Redeem impact tokens (requires 50+ reputation)
 
+### 🛒 Marketplace Functions
+- `create-marketplace-listing(amount, price-per-credit, duration-blocks)` - List carbon credits for sale
+- `cancel-marketplace-listing(listing-id)` - Cancel your listing and get credits back
+- `purchase-from-marketplace(listing-id)` - Buy carbon credits with STX
+
 ### 📖 Read Functions
 - `get-action(action-id)` - Get action details
 - `get-user-profile(user)` - Get user's complete profile
 - `get-leaderboard-score(user)` - Get user's leaderboard ranking
 - `get-total-actions()` - Get total registered actions
 - `get-total-carbon-credits()` - Get total carbon credits in circulation
+- `get-marketplace-listing(listing-id)` - Get marketplace listing details
+- `get-marketplace-stats()` - Get trading volume and platform metrics
+- `is-listing-active(listing-id)` - Check if listing is active and not expired
 
 ## 💻 Usage Examples
 
@@ -63,6 +72,16 @@ Carbon Quest is a revolutionary blockchain-based platform that tracks, verifies,
 ### Check Your Profile
 ```clarity
 (contract-call? .carbon-quest get-user-profile tx-sender)
+```
+
+### List Carbon Credits for Sale
+```clarity
+(contract-call? .carbon-quest create-marketplace-listing u100 u50 u1440)
+```
+
+### Buy Carbon Credits
+```clarity
+(contract-call? .carbon-quest purchase-from-marketplace u1)
 ```
 
 ## 🏗️ Getting Started
