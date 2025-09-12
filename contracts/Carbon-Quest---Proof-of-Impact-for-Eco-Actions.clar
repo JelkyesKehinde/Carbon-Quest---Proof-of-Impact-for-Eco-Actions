@@ -9,6 +9,7 @@
 (define-constant err-invalid-price (err u107))
 (define-constant err-own-listing (err u108))
 (define-constant err-listing-expired (err u109))
+(define-constant staking-reward-rate u5)
 
 (define-data-var total-actions uint u0)
 (define-data-var total-carbon-credits uint u0)
@@ -64,6 +65,16 @@
          created-at: uint,
          expires-at: uint,
          active: bool,
+     }
+ )
+
+(define-map staking-records
+     principal
+     {
+         amount: uint,
+         start-block: uint,
+         duration-blocks: uint,
+         claimed-rewards: uint,
      }
  )
 
@@ -342,6 +353,51 @@
     )
 )
 
+(define-public (stake-carbon-credits (amount uint) (duration-blocks uint))
+    (let ((user-profile (unwrap! (map-get? user-profiles tx-sender) err-insufficient-funds)))
+        (asserts! (>= (get total-carbon-credits user-profile) amount) err-insufficient-funds)
+        (asserts! (> duration-blocks u0) err-invalid-price)
+        (map-set user-profiles tx-sender (merge user-profile { total-carbon-credits: (- (get total-carbon-credits user-profile) amount) }))
+        (map-set staking-records tx-sender {
+            amount: amount,
+            start-block: stacks-block-height,
+            duration-blocks: duration-blocks,
+            claimed-rewards: u0,
+        })
+        (ok true)
+    )
+)
+
+(define-public (unstake-carbon-credits)
+    (let ((stake (unwrap! (map-get? staking-records tx-sender) err-action-not-found))
+          (user-profile (unwrap! (map-get? user-profiles tx-sender) err-insufficient-funds))
+          (elapsed-blocks (- stacks-block-height (get start-block stake)))
+          (reward (if (>= elapsed-blocks (get duration-blocks stake))
+                      (/ (* (get amount stake) staking-reward-rate) u100)
+                      u0))
+          (total-return (+ (get amount stake) reward (- (get claimed-rewards stake)))))
+        (asserts! (>= elapsed-blocks (get duration-blocks stake)) err-listing-expired)
+        (map-set user-profiles tx-sender (merge user-profile { total-carbon-credits: (+ (get total-carbon-credits user-profile) total-return) }))
+        (map-delete staking-records tx-sender)
+        (ok total-return)
+    )
+)
+
+(define-public (claim-staking-rewards)
+    (let ((stake (unwrap! (map-get? staking-records tx-sender) err-action-not-found))
+          (user-profile (unwrap! (map-get? user-profiles tx-sender) err-insufficient-funds))
+          (elapsed-blocks (- stacks-block-height (get start-block stake)))
+          (reward (if (>= elapsed-blocks (get duration-blocks stake))
+                      (/ (* (get amount stake) staking-reward-rate) u100)
+                      u0))
+          (new-rewards (- reward (get claimed-rewards stake))))
+        (asserts! (> new-rewards u0) err-insufficient-funds)
+        (map-set user-profiles tx-sender (merge user-profile { total-carbon-credits: (+ (get total-carbon-credits user-profile) new-rewards) }))
+        (map-set staking-records tx-sender (merge stake { claimed-rewards: reward }))
+        (ok new-rewards)
+    )
+)
+
 (define-read-only (get-action (action-id uint))
     (map-get? eco-actions action-id)
 )
@@ -374,6 +430,10 @@
         u0
         (/ (* verified-actions u100) total-user-actions)
     )
+)
+
+(define-read-only (get-staking-record (user principal))
+    (map-get? staking-records user)
 )
 
 (define-read-only (get-leaderboard-score (user principal))
