@@ -10,6 +10,7 @@
 (define-constant err-own-listing (err u108))
 (define-constant err-listing-expired (err u109))
 (define-constant staking-reward-rate u5)
+(define-constant referral-bonus u10)
 
 (define-data-var total-actions uint u0)
 (define-data-var total-carbon-credits uint u0)
@@ -78,6 +79,8 @@
      }
  )
 
+(define-map user-referrers principal principal)
+
 (define-public (initialize-contract)
     (begin
         (asserts! (is-eq tx-sender contract-owner) err-owner-only)
@@ -127,6 +130,14 @@
     )
 )
 
+(define-public (set-referrer (referrer principal))
+    (begin
+        (asserts! (not (is-eq tx-sender referrer)) err-owner-only)
+        (map-set user-referrers tx-sender referrer)
+        (ok true)
+    )
+)
+
 (define-public (register-eco-action
         (action-type (string-ascii 20))
         (multiplier uint)
@@ -145,6 +156,7 @@
             }
                 (map-get? user-profiles tx-sender)
             ))
+            (is-first-action (is-eq (get actions-count current-profile) u0))
         )
         (map-set eco-actions action-id {
             user: tx-sender,
@@ -184,6 +196,22 @@
         (if (not (get verification-required action-info))
             (var-set total-carbon-credits
                 (+ (var-get total-carbon-credits) carbon-credits)
+            )
+            true
+        )
+        (if (and is-first-action (is-some (map-get? user-referrers tx-sender)))
+            (let ((referrer (unwrap-panic (map-get? user-referrers tx-sender)))
+                  (referrer-profile (default-to {
+                      total-impact-points: u0,
+                      total-carbon-credits: u0,
+                      reputation-score: u0,
+                      actions-count: u0,
+                      verified-actions: u0,
+                  } (map-get? user-profiles referrer)))
+                  (user-profile (unwrap-panic (map-get? user-profiles tx-sender))))
+                (map-set user-profiles tx-sender (merge user-profile { total-carbon-credits: (+ (get total-carbon-credits user-profile) referral-bonus) }))
+                (map-set user-profiles referrer (merge referrer-profile { total-carbon-credits: (+ (get total-carbon-credits referrer-profile) referral-bonus) }))
+                (var-set total-carbon-credits (+ (var-get total-carbon-credits) (* referral-bonus u2)))
             )
             true
         )
