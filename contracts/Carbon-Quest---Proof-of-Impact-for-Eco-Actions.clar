@@ -426,6 +426,15 @@
     )
 )
 
+(define-public (burn-carbon-credits (amount uint))
+    (let ((user-profile (unwrap! (map-get? user-profiles tx-sender) err-insufficient-funds)))
+        (asserts! (>= (get total-carbon-credits user-profile) amount) err-insufficient-funds)
+        (map-set user-profiles tx-sender (merge user-profile { total-carbon-credits: (- (get total-carbon-credits user-profile) amount) }))
+        (var-set total-carbon-credits (- (var-get total-carbon-credits) amount))
+        (ok true)
+    )
+)
+
 (define-read-only (get-action (action-id uint))
     (map-get? eco-actions action-id)
 )
